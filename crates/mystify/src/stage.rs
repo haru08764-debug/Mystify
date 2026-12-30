@@ -699,6 +699,7 @@ impl Desk {
                         min: vec2(b.left() + side, b.top()),
                         max: vec2(b.right() - side, (b.bottom() - foot).max(b.top() + 96.)),
                     };
+                    self.stage_canvas(ui, a, t);
                     self.verse(ui, words_box, t, self.audio.position_ms, true);
                     self.stage_foot(ui, rect(b.left(), b.bottom() - foot + 10., w, foot - 10.));
                 }
@@ -817,6 +818,19 @@ impl Desk {
             ctx.set_focus(None);
             ctx.request_repaint();
         }
+    }
+    /// The Canvas of the current track as the backdrop of a screen of words, when it has one.
+    /// Returns whether the video is up, which means the wallpaper behind it is covered.
+    fn stage_canvas(&mut self, ui: &mut Ui, a: Rect, t: &Track) -> bool {
+        if !self.extra.canvas || self.movie.frames.is_empty() || self.movie.uri != t.uri {
+            return false;
+        }
+        self.movie.draw_cover(ui, a, self.audio.is_playing());
+        let p = ui.painter();
+        p.fill(a, 0., Color::black(0.26));
+        // The words run across the middle: darken towards the far side so they stay readable.
+        p.gradient(a, 0., Color::black(0.), Color::black(0.5), vec2(1., 0.));
+        true
     }
     /// The Canvas of the current track when it has one and it is wanted, otherwise its cover.
     pub fn now_art(&mut self, ui: &mut Ui, a: Rect) {
