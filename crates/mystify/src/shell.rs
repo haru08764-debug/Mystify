@@ -371,6 +371,13 @@ impl Desk {
         self.v.editing = false;
         show_news
     }
+    /// Whether the full-screen player shows the words alone.
+    pub fn words_only(&self) -> bool {
+        self.extra.stage_lyrics_only
+            && self.v.expanded
+            && self.v.stage.mode == 1
+            && self.audio.now_playing.is_some()
+    }
     /// Blurred artwork behind everything.
     fn backdrop(&mut self, ctx: &mut Context, g: ImageId) {
         let p = self.pages.get(&self.route).cloned();
@@ -400,7 +407,9 @@ impl Desk {
                 _ => None,
             });
         let moving = if css::spotify() { css::active().parts.get(css::Part::Backdrop) == 2 } else { self.extra.moving_background };
-        let motion = if !moving {
+        // A screen of words keeps its backdrop moving, even where the theme asks for still pictures.
+        let words_only = self.words_only();
+        let motion = if !moving && !words_only {
             WallpaperMotion::Off
         } else if self.audio.is_playing() {
             WallpaperMotion::Playing
@@ -473,7 +482,7 @@ impl Desk {
                 ctx.background().fill(all, 0., css::active().bg_top.unwrap_or(Color::BLACK));
                 if let Some((art, dim)) = self.background_picture() {
                     self.art.custom_wallpaper(ctx, &self.jobs, &art, dim);
-                } else if self.cover_backdrop() {
+                } else if self.cover_backdrop() || self.words_only() {
                     self.backdrop(ctx, g);
                 }
             }
