@@ -452,6 +452,27 @@ impl Desk {
         self.jobs.readings(uri.to_owned(), l.lines.iter().map(|l| l.words.clone()).collect());
         None
     }
+    /// The same lines in the language the listener asked for, once that is worked out.
+    fn translations(&mut self, uri: &str, l: &lyrics::Lyrics) -> Option<Arc<Vec<Option<String>>>> {
+        if !self.extra.translate_lyrics {
+            return None;
+        }
+        // Lyrics that came with their own translation need no other one.
+        if l.lines.iter().filter(|line| !line.words.trim().is_empty()).all(|line| line.translation.is_some()) {
+            return None;
+        }
+        let lang = self.extra.translate_lang.clone().unwrap_or_else(|| i18n::current().code().to_owned());
+        let key = (uri.to_owned(), lang.clone());
+        if let Some(found) = self.v.translations.get(&key) {
+            return found.clone();
+        }
+        if self.v.translations.len() >= 60 {
+            self.v.translations.clear()
+        }
+        self.v.translations.insert(key, None);
+        self.jobs.translate(uri.to_owned(), lang, l.lines.iter().map(|line| line.words.clone()).collect());
+        None
+    }
     /// How the lyrics can be read, where there is a choice.
     fn verse_foot(&mut self, ui: &mut Ui, a: Rect, l: &lyrics::Lyrics, flat: bool) {
         let (furigana, latin) = readings::wanted(l.lines.iter().map(|l| l.words.as_str()));
@@ -523,6 +544,7 @@ impl Desk {
             return;
         };
         let found = self.readings(&song.uri, l);
+        let translated = self.translations(&song.uri, l);
         let show = [!self.extra.no_furigana, self.extra.lyric_latin];
         let synced = l.sync_type != "UNSYNCED"
             && !(l.lines.len() >= 2 && l.lines.iter().all(|line| line.start_ms == l.lines[0].start_ms));
@@ -530,17 +552,25 @@ impl Desk {
         let width = a.width().min(1380.);
         // Left aligned on the color of the cover, and what is sung stays white.
         let flat = big && css::spotify();
+        // A screen of words of its own, as in a karaoke room: bigger, and the sung lines go.
+        let screen = big && self.v.expanded && self.extra.stage_lyrics_only;
+        // In the side panel the words read like a page: a little larger, with room between the lines.
+        let pane = !big && self.v.pane == Pane::Lyrics;
         // Black text needs a cover that is bright enough, and the big player is dark at the bottom.
         let dark = self.v.expanded || self.cover_color(Some((&song.art, song.color))).luma() < 0.36;
         let size = if flat {
             (width * 0.034).clamp(18., 48.)
+        } else if pane {
+            23.
+        } else if screen {
+            (width * 0.052).clamp(24., 78.)
         } else if big {
             (width * 0.045).clamp(20., 64.)
         } else {
             20.
         } * lyric_scale(self.extra.lyric_size);
         let centered = big && !flat;
-        let wrap = width * if big { 0.83 } else { 0.90 };
+        let wrap = width * if big { 0.83 } else if pane { 0.94 } else { 0.90 };
         let style = TextStyle::new(size).weight(Weight::Bold).wrap(wrap).align(if centered {
             TextAlign::Center
         } else if l.is_rtl {
@@ -555,9 +585,13 @@ impl Desk {
             let offset = self.extra.effective_lyric_offset(&song.uri);
             let now = clock(ui, pos, playing).saturating_add_signed(offset);
             let source = (Arc::as_ptr(page.as_ref().unwrap()) as usize, found.as_ref().map_or(0, |r| Arc::as_ptr(r) as usize));
-            let id = ui.make_id(("metric", wrap.to_bits(), size.to_bits(), source, show, song.duration_ms));
-            let pad = size * 0.78;
+            let id = ui.make_id(("metric", wrap.to_bits(), size.to_bits(), source, show, song.duration_ms, translated.is_some()));
+            let pad = size * if pane { 1.02 } else { 0.78 };
             let reading = |i: usize| found.as_ref().and_then(|r| r.get(i));
+            // What the line says in the language the listener asked for, when it is there.
+            let saying = |i: usize| {
+                l.lines[i].translation.clone().or_else(|| translated.as_ref().and_then(|t| t.get(i).cloned().flatten()))
+            };
             let bg_style = TextStyle { size: (size * 0.68).max(13.), weight: Weight::Semibold, ..style };
             let bg_gap = (size * 0.22).max(5.);
             // The rows and how high they are while they are shown.
@@ -569,7 +603,7 @@ impl Desk {
                         Some(i) => {
                             let lyric = &l.lines[i];
                             let row_style = if lyric.is_background { &bg_style } else { &style };
-                            let mut h = Stack::new(ui, &lyric.words, lyric.translation.as_deref(), reading(i), show, row_style).height;
+                            let mut h = Stack::new(ui, &lyric.words, saying(i).as_deref(), reading(i), show, row_style).height;
                             if !lyric.is_background {
                                 if let Some(bg_text) = lyric.background_words.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                                     h += bg_gap + ui.layout_text(bg_text, &bg_style).size.y;
@@ -667,18 +701,24 @@ impl Desk {
                     }
                     let row_style = if standalone_bg { &bg_style } else { &style };
                     let Stack { main, base, ruby, latin, translation, height: lead_h } =
-                        Stack::new(ui, words, lyric.translation.as_deref(), reading(i), show, row_style);
+                        Stack::new(ui, words, saying(i).as_deref(), reading(i), show, row_style);
                     let attached = if standalone_bg { None } else { attached_supporting_words(lyric) };
                     let bg_layout = attached.as_ref().map(|(bg_text, _, _)| ui.layout_text(bg_text, &bg_style));
                     let total_h = lead_h + bg_layout.as_ref().map_or(0., |bl| bg_gap + bl.size.y);
                     let left = |x: &TextLayout| origin.x - x.size.x * if centered { 0.5 } else if l.is_rtl { 1. } else { 0. };
                     let at = vec2(left(&main), r.center().y - total_h * 0.5);
                     let grow_factor = if standalone_bg { 0.04 } else if flat { 0.07 } else if big { 0.12 } else { 0.065 };
-                    let scale = 1. + if self.extra.reduce { 0. } else { lit * grow_factor };
                     let sung = !on && (active.is_some_and(|x| n < x) || (synced && now >= line.until));
-                    let base_dim = shade(sung, h);
+                    // On a screen of its own a line that is done leaves, and the ones to come wait dimmer.
+                    let away = if screen { if on { 1. } else if sung { 0. } else { 0.5 } } else { 1. };
+                    let scale = if screen {
+                        if on { 1. } else if sung { 0.95 } else { 0.965 }
+                    } else {
+                        1. + if self.extra.reduce { 0. } else { lit * grow_factor }
+                    };
+                    let base_dim = shade(sung, h).fade(away);
                     let dim = if standalone_bg { base_dim.fade(0.78) } else { base_dim };
-                    let peak = if standalone_bg { WHITE.fade(0.84) } else { WHITE };
+                    let peak = (if standalone_bg { WHITE.fade(0.84) } else { WHITE }).fade(away);
                     let bright = dim.lerp(peak, if on { 1. } else { lit.max(if flat { 0. } else { h * 0.5 }) });
                     // The last letters settle while the next line begins.
                     if synced && mode != LyricMode::Line && (on || lit > 0.01) {
@@ -721,7 +761,7 @@ impl Desk {
                         let bg_at = vec2(left(&bg_layout), bg_y);
                         let bg_sounding = synced && bg_window.is_some_and(|(s, e)| now >= s && now < e);
                         let bg_dim = base_dim.fade(0.72);
-                        let bg_peak = WHITE.fade(0.84);
+                        let bg_peak = WHITE.fade(0.84 * away);
                         let bg_lit = if bg_sounding { 1. } else if on { 0.85 } else { lit * 0.6 };
                         let bg_bright = bg_dim.lerp(bg_peak, bg_lit);
                         if synced && mode != LyricMode::Line && !bg_words.is_empty() && (on || lit > 0.01 || bg_sounding) {

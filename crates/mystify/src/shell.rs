@@ -121,6 +121,8 @@ impl Desk {
             self.close_playlist_find(ctx)
         } else if self.ab_available() && self.audio.ab_repeat != mystify_player::AbRepeat::Off {
             self.ab_action(mystify_player::AbRepeatAction::Clear);
+        } else if self.v.immersive {
+            self.v.immersive = false
         } else if self.v.fullscreen {
             self.v.fullscreen = false
         } else if self.v.pane != Pane::None {
@@ -264,6 +266,10 @@ impl Desk {
             self.go(Route::Listening);
             return;
         }
+        if command(ctx, Key::Char('i')) {
+            self.v.immersive = !self.v.immersive;
+            return;
+        }
         if command(ctx, Key::Char('z')) {
             if !self.undo_song_removal(ctx) { self.undo_playback(ctx); }
             return;
@@ -365,6 +371,13 @@ impl Desk {
         self.v.editing = false;
         show_news
     }
+    /// Whether the full-screen player shows the words alone.
+    pub fn words_only(&self) -> bool {
+        self.extra.stage_lyrics_only
+            && self.v.expanded
+            && self.v.stage.mode == 1
+            && self.audio.now_playing.is_some()
+    }
     /// Blurred artwork behind everything.
     fn backdrop(&mut self, ctx: &mut Context, g: ImageId) {
         let p = self.pages.get(&self.route).cloned();
@@ -394,7 +407,9 @@ impl Desk {
                 _ => None,
             });
         let moving = if css::spotify() { css::active().parts.get(css::Part::Backdrop) == 2 } else { self.extra.moving_background };
-        let motion = if !moving {
+        // A screen of words keeps its backdrop moving, even where the theme asks for still pictures.
+        let words_only = self.words_only();
+        let motion = if !moving && !words_only {
             WallpaperMotion::Off
         } else if self.audio.is_playing() {
             WallpaperMotion::Playing
@@ -467,7 +482,7 @@ impl Desk {
                 ctx.background().fill(all, 0., css::active().bg_top.unwrap_or(Color::BLACK));
                 if let Some((art, dim)) = self.background_picture() {
                     self.art.custom_wallpaper(ctx, &self.jobs, &art, dim);
-                } else if self.cover_backdrop() {
+                } else if self.cover_backdrop() || self.words_only() {
                     self.backdrop(ctx, g);
                 }
             }
@@ -524,20 +539,22 @@ impl Desk {
         let gap = t.gap;
         self.v.library_typing = false;
         self.v.playlist_find_typing = false;
-        let top = if self.v.fullscreen { gap } else { chrome::top_inset(42.) };
+        // The panels are out of the way, so the page takes the whole window.
+        let hide = self.v.immersive;
+        let top = if self.v.fullscreen || hide { gap } else { chrome::top_inset(42.) };
         let side_open = self.v.pane != Pane::None;
         if side_open {
             self.v.last_pane = self.v.pane;
         }
         let most = s.width() - 3. * gap - 2. * GUTTER - PAGE_MIN;
         let inspector_room = (s.width() - RAIL - PAGE_MIN - 4. * gap - 2. * GUTTER).max(INSPECTOR_MIN);
-        let inspector_r = (side_open && !self.v.fullscreen && inspector_room > INSPECTOR_MIN + 1.)
+        let inspector_r = (side_open && !self.v.fullscreen && !hide && inspector_room > INSPECTOR_MIN + 1.)
             .then(|| self.pull_inspector(ctx, t.side, inspector_room));
         let side_w = self.inspector_width(t.side, inspector_room);
-        let (edge, room) = self.fit_library(ctx, most, side_open, side_w);
+        let (edge, room) = self.fit_library(ctx, most, side_open && !hide, side_w);
         let slide = |ctx: &mut Context, name: &str, on: bool| ctx.animate_bool(Id::new(name), on, SLIDE).clamp(0., 1.);
         let fold = slide(ctx, "library-fold", self.v.rail);
-        let pane = slide(ctx, "inspector", side_open);
+        let pane = slide(ctx, "inspector", side_open && !hide);
         let away = slide(ctx, "library-away", self.v.fullscreen && self.v.expanded);
         let expand = slide(ctx, "expand", self.v.expanded);
         let lang_ease = if self.v.lang_at > 0. && !self.extra.reduce {
@@ -560,7 +577,7 @@ impl Desk {
         let whole_h = if whole < playback::COMPACT_BAR { 104. } else { 76. };
         let h = s.bottom() - top - gap - (whole_h + gap) * wide * (1. - expand);
         let w = lerp(self.library_width(room), RAIL, fold);
-        let auto_hide = self.extra.auto_hide_sidebar && !(self.v.fullscreen && self.v.expanded);
+        let auto_hide = self.extra.auto_hide_sidebar && !(self.v.fullscreen && self.v.expanded) && !hide;
         let hover_t = if auto_hide {
             self.update_hover_sidebar(ctx, top, top + h, gap + w)
         } else {
@@ -574,11 +591,11 @@ impl Desk {
             rect(gap - (w + gap) * away, top, w, h)
         };
         let inspector = rect(s.right() - (side_w + gap) * pane, top, side_w, h);
-        let left_bound = if auto_hide { gap } else { shelf.right() + gap };
+        let left_bound = if auto_hide || hide { gap } else { shelf.right() + gap };
         let area = Rect { min: vec2(left_bound, s.top()), max: vec2(inspector.left() - gap, s.bottom()) };
         let page = area.shrink2(vec2(GUTTER, 0.));
 
-        if !auto_hide {
+        if !auto_hide && !hide {
             if away < 0.999 {
                 Panel::new("library", shelf).padding(0.).corner(t.radius).show(ctx, |ui| {
                     ui.clip = ui.clip.intersect(shelf);
@@ -591,10 +608,10 @@ impl Desk {
                 self.dj_button(rect(-99., -99., 32., 32.))
             }
             self.library_edge(ctx, shelf, edge, room);
-        } else {
+        } else if auto_hide {
             self.library_edge(ctx, shelf, edge.filter(|_| hover_t > 0.98), room);
         }
-        let finder = expand < 0.5;
+        let finder = expand < 0.5 && !hide;
         let field = rect(page.center().x - page.width().min(560.) * 0.5, top, page.width().min(560.), 44.);
         let inset = if finder { field.bottom() + 16. } else { top + GUTTER };
         if finder {
@@ -613,7 +630,7 @@ impl Desk {
         let list_find_w = page.width().min(440.);
         let list_find_rect = rect(page.center().x - list_find_w * 0.5, field.bottom() + 8., list_find_w, 44.);
         self.v.floating = [
-            if expand < 0.5 { bar } else { Rect::default() },
+            if expand < 0.5 && !hide { bar } else { Rect::default() },
             if finder { field } else { Rect::default() },
             if list_find { list_find_rect } else { Rect::default() },
             if auto_hide && hover_t > 0.05 { shelf } else { Rect::default() },
@@ -622,7 +639,7 @@ impl Desk {
         if let (true, Some(song)) = (glass_lyrics, self.audio.now_playing.clone()) {
             let lyrics_box = Rect {
                 min: vec2(page.left(), inset),
-                max: vec2(page.right(), (bar.top() - 12.).max(inset + 120.)),
+                max: vec2(page.right(), (if hide { s.bottom() - gap } else { bar.top() - 12. }).max(inset + 120.)),
             };
             region(ctx, "glass-lyrics-page", lyrics_box, |ui| {
                 ui.opacity = (1. - expand * 2.).max(0.) * lang_alpha;
@@ -658,7 +675,7 @@ impl Desk {
             }
             self.draw_sidebar_peek(ctx, top, top + h, 1. - hover_t);
         }
-        if expand < 0.999 {
+        if expand < 0.999 && !hide {
             // Denser than other glass: bright covers scroll right below the times.
             let dense = Material { dark_range: (0.05, 0.2), ..ctx.theme.thick };
             let corner = if small { t.radius } else { bar_h * 0.5 };
@@ -686,7 +703,16 @@ impl Desk {
         self.library_menu(ctx);
         self.rail_menu(ctx);
         self.more_menu(ctx, if expand > 0.5 { f32::MAX } else { bar_w });
-        self.pitch_popup(ctx)
+        self.pitch_popup(ctx);
+        // With everything out of the way, one small button brings it back.
+        if hide && expand < 0.5 {
+            let r = rect(s.right() - gap - 36., top + 8., 36., 36.);
+            region(ctx, "immersive-exit", r, |ui| {
+                if icon(ui, "immersive-exit-button", r, Icon::ArrowsIn, tr("Leave immersive view"), false) {
+                    self.v.immersive = false;
+                }
+            });
+        }
     }
     /// Folds the library where the window has no room for it. `most` is what it may take while no
     /// side panel is open. Returns its edge, unless that is stuck, and the room there is for it.
@@ -698,7 +724,7 @@ impl Desk {
         // What is opened by hand in a narrow window folds again with the next wide one.
         self.v.library_narrow = ctx.screen.width() < if side_open { NARROW_WITH_PANE } else { NARROW };
         self.v.library_open &= self.v.library_narrow;
-        let edge = (fits && !self.v.fullscreen).then(|| self.pull_library(ctx, room));
+        let edge = (fits && !self.v.fullscreen && !self.v.immersive).then(|| self.pull_library(ctx, room));
         self.v.rail = !fits || if self.v.library_narrow { !self.v.library_open } else { self.extra.compact };
         (edge, room)
     }

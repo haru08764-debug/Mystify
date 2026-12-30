@@ -673,7 +673,9 @@ impl Desk {
         region(ctx, "stage", area.translate(vec2(0., 12. * (1. - t))), |ui| {
             ui.opacity = t;
             let a = ui.available();
-            self.stage_visualizer(ui, a, vis_tint);
+            if !self.extra.stage_lyrics_only {
+                self.stage_visualizer(ui, a, vis_tint);
+            }
             if icon(ui, "down", sub(a, 0., 0., 40., 40.), Icon::ChevronDown, tr("Close player"), false) {
                 self.v.expanded = false;
                 self.v.fullscreen = false;
@@ -688,7 +690,20 @@ impl Desk {
             let b = Rect { min: a.min + vec2(0., 52.), max: a.max - vec2(0., 12.) };
             let (w, h) = (b.width(), b.height());
             let gap = if w < 760. { 28. } else { 48. };
-            if words && w < 560. {
+            if words && self.extra.stage_lyrics_only {
+                // The words take the window, and the song keeps to the bottom.
+                if let Some(t) = &playing {
+                    let foot = 118.;
+                    let side = (w * 0.07).min(220.);
+                    let words_box = Rect {
+                        min: vec2(b.left() + side, b.top()),
+                        max: vec2(b.right() - side, (b.bottom() - foot).max(b.top() + 96.)),
+                    };
+                    self.stage_canvas(ui, a, t);
+                    self.verse(ui, words_box, t, self.audio.position_ms, true);
+                    self.stage_foot(ui, rect(b.left(), b.bottom() - foot + 10., w, foot - 10.));
+                }
+            } else if words && w < 560. {
                 // No room for both: the words take the place of the cover.
                 let deck = w.min(480.);
                 self.deck(ui, sub(b, (w - deck) * 0.5, h - DECK, deck, DECK));
@@ -804,6 +819,19 @@ impl Desk {
             ctx.request_repaint();
         }
     }
+    /// The Canvas of the current track as the backdrop of a screen of words, when it has one.
+    /// Returns whether the video is up, which means the wallpaper behind it is covered.
+    fn stage_canvas(&mut self, ui: &mut Ui, a: Rect, t: &Track) -> bool {
+        if !self.extra.canvas || self.movie.frames.is_empty() || self.movie.uri != t.uri {
+            return false;
+        }
+        self.movie.draw_cover(ui, a, self.audio.is_playing());
+        let mut p = ui.painter();
+        p.fill(a, 0., Color::black(0.26));
+        // The words run across the middle: darken towards the far side so they stay readable.
+        p.gradient(a, 0., Color::black(0.), Color::black(0.5), vec2(1., 0.));
+        true
+    }
     /// The Canvas of the current track when it has one and it is wanted, otherwise its cover.
     pub fn now_art(&mut self, ui: &mut Ui, a: Rect) {
         let video = self.extra.canvas && !self.movie.frames.is_empty() && self.audio.now_playing.as_ref().is_some_and(|t| t.uri == self.movie.uri);
@@ -853,6 +881,23 @@ impl Desk {
         }
     }
     /// Title, artists, seek line, transport and tools, `DECK` high.
+    /// What a screen of words keeps: the song, how far it is, and the controls.
+    fn stage_foot(&mut self, ui: &mut Ui, a: Rect) {
+        let Some(song) = self.audio.now_playing.clone() else { return };
+        let w = a.width().min(820.);
+        let left = a.center().x - w * 0.5;
+        let name = if song.title.is_empty() { tr("Untitled") } else { item_title(&song.uri, &song.title) };
+        let l = clamp(ui, name, 18., Weight::Bold, w, 1);
+        let at = vec2(a.center().x - l.size.x * 0.5, a.top());
+        let (r, h) = hit(ui, "stage-foot-title", rect(at.x, at.y, l.size.x, l.size.y), name);
+        ui.painter().text(at, &l, text_color().lerp(accent_color(), h));
+        if r.clicked() {
+            self.open_song_release(&song);
+        }
+        self.progress(ui, rect(left, a.top() + 26., w, 28.));
+        self.transport(ui, vec2(a.center().x, a.top() + 74.), 0.86);
+        self.artist_line(ui, ui.make_id("stage-foot-by"), rect(left, a.top() + 104., w, 22.), &song, 14.);
+    }
     fn deck(&mut self, ui: &mut Ui, a: Rect) {
         let w = a.width();
         let song = self.audio.now_playing.clone();

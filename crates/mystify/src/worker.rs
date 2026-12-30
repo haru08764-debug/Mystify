@@ -61,6 +61,8 @@ pub enum Event {
     LibraryFolder(String, u64, Result<Vec<LibraryItem>, &'static str>),
     Credits(String, Result<TrackCredits, &'static str>),
     Readings(String, Vec<mystify_core::readings::LineReading>),
+    /// The lines of a song in another language. Empty when they could not be worked out.
+    Translation(String, String, Vec<Option<String>>),
     ConnectTracks(Vec<String>, Vec<Track>),
     DownloadProgress(String, String, usize, usize),
     DownloadDone(String, DownloadOutcome),
@@ -1055,6 +1057,15 @@ impl Jobs {
     pub fn readings(&self, uri: String, lines: Vec<String>) {
         let j = self.clone();
         tokio::task::spawn_blocking(move || j.send(Event::Readings(uri, mystify_core::readings::read(&lines))));
+    }
+    /// Works the lines out in `lang` without holding up the window. A failure arrives as no lines,
+    /// so that the song is not asked for again and again; nothing is kept on disk then.
+    pub fn translate(&self, uri: String, lang: String, lines: Vec<String>) {
+        let j = self.clone();
+        tokio::spawn(async move {
+            let found = mystify_core::translate::translate(&j.api, &uri, &lang, &lines).await.unwrap_or_default();
+            j.send(Event::Translation(uri, lang, found));
+        });
     }
     pub fn credits(&self, uri: String) {
         let j = self.clone();

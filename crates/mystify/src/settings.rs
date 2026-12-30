@@ -3,7 +3,7 @@ use super::*;
 use std::cell::Cell;
 use menus::Menu;
 
-const SHORTCUTS: [(&str, &str); 18] = [
+const SHORTCUTS: [(&str, &str); 19] = [
     ("Space", "Play or pause"),
     ("Ctrl ← →", "Previous or next"),
     ("Shift ← →", "5 seconds back or ahead"),
@@ -19,9 +19,24 @@ const SHORTCUTS: [(&str, &str); 18] = [
     ("L", "Lyrics"),
     ("Q", "Queue"),
     ("F11", "Full screen"),
+    ("Ctrl I", "Immersive view"),
     ("Esc", "Close"),
     ("Ctrl + −", "Zoom"),
     ("Ctrl 0", "Default size"),
+];
+
+/// What the lines can be shown in, and the names of those languages.
+const TRANSLATIONS: [(&str, &str); 10] = [
+    ("ja", "日本語"),
+    ("en", "English"),
+    ("ko", "한국어"),
+    ("zh", "中文"),
+    ("es", "Español"),
+    ("fr", "Français"),
+    ("de", "Deutsch"),
+    ("pt", "Português"),
+    ("ru", "Русский"),
+    ("it", "Italiano"),
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -681,6 +696,16 @@ impl Desk {
                     this.extra.canvas ^= true;
                     this.save()
                 }
+                if this.extra.canvas {
+                    setting_hint(ui, tr("Also the backdrop of the full-screen words."));
+                }
+                if this.setting_switch(ui, tr("Full screen shows the words alone"), this.extra.stage_lyrics_only) {
+                    this.extra.stage_lyrics_only ^= true;
+                    this.save()
+                }
+                if this.extra.stage_lyrics_only {
+                    setting_hint(ui, tr("The cover and the controls step aside, and the words fill the window over the moving cover."));
+                }
                 if this.setting_switch(ui, tr("Custom CSS (hot-reload)"), this.extra.custom_css) {
                     this.extra.custom_css ^= true;
                     this.save();
@@ -858,6 +883,29 @@ impl Desk {
                 ) {
                     this.extra.offset = 0;
                     this.save()
+                }
+                if this.setting_switch(ui, tr("Translate lyrics"), this.extra.translate_lyrics) {
+                    this.extra.translate_lyrics ^= true;
+                    this.save()
+                }
+                if this.extra.translate_lyrics {
+                    let b = this.setting(ui, tr("Translate into"));
+                    let current = this.extra.translate_lang.clone().unwrap_or_else(|| i18n::current().code().to_owned());
+                    let mut selected = TRANSLATIONS.iter().position(|(code, _)| *code == current.as_str()).unwrap_or(1);
+                    let names: Vec<&str> = TRANSLATIONS.iter().map(|(_, name)| *name).collect();
+                    let picked = ui.in_rect("translate-into", b, |ui| {
+                        ComboBox::new(&mut selected, &names)
+                            .width(b.width())
+                            .max_height(330.)
+                            .show(ui)
+                    });
+                    if picked {
+                        this.extra.translate_lang = Some(TRANSLATIONS[selected].0.to_owned());
+                        // The lines that were worked out are in the language of before.
+                        this.v.translations.clear();
+                        this.save()
+                    }
+                    setting_hint(ui, tr("The lines appear under the ones that are sung, once they are worked out. They are sent to Google to be translated."))
                 }
             },
         );

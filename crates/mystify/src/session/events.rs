@@ -104,6 +104,10 @@ impl Desk {
                 self.v.readings.insert(uri, Some(Arc::new(found)));
                 ctx.request_repaint()
             }
+            Event::Translation(uri, lang, lines) => {
+                self.v.translations.insert((uri, lang), Some(Arc::new(lines)));
+                ctx.request_repaint()
+            }
             Event::Credits(uri, result) => self.credits_loaded(ctx, &uri, result),
             Event::ConnectTracks(requested, tracks) => self.remote_tracks_loaded(requested, tracks),
             Event::Earlier(tracks) => self.player.send(PlayerCommand::SetEarlier(tracks)),

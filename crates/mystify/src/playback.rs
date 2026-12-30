@@ -17,6 +17,7 @@ impl BarTool {
             Pitch => (Icon::Sliders, "Pitch shifter", None),
             Mini => (Icon::ArrowsIn, "Mini player", None),
             Full => (Icon::ArrowsOut, "Full screen", None),
+            Immersive => (Icon::Expand, "Immersive view", None),
             Song => (Icon::Music, "Song options", None),
             Canvas => (Icon::Photo, "Canvas video", None),
             Shuffle => (Icon::Shuffle, "Shuffle", None),
@@ -198,9 +199,10 @@ impl Movie {
             self.video_retry_at = now + canvas_retry_delay(self.video_failures);
         }
     }
-    pub fn draw(&mut self, ui: &mut Ui, a: Rect, playing: bool) {
+    /// The frame of this moment, uploaded and ready to be drawn.
+    fn frame(&mut self, ui: &mut Ui, playing: bool) -> Option<ImageId> {
         if self.frames.is_empty() {
-            return;
+            return None;
         }
         let active = playing && ui.ctx.input.focused;
         if active {
@@ -222,11 +224,29 @@ impl Movie {
                 .upload_nv12(self.tex, VW, VH, self.frames[idx].clone());
             self.last = idx
         }
-        if let Some(id) = self.tex {
-            let mut p = ui.painter();
-            let mask = p.add_mask(a, 30., false, Default::default());
-            p.with_mask(mask, |p| p.video_nv12(a, id, VW, VH))
-        }
+        self.tex
+    }
+    pub fn draw(&mut self, ui: &mut Ui, a: Rect, playing: bool) {
+        let Some(id) = self.frame(ui, playing) else { return };
+        let mut p = ui.painter();
+        let mask = p.add_mask(a, 30., false, Default::default());
+        p.with_mask(mask, |p| p.video_nv12(a, id, VW, VH))
+    }
+    /// The same without the rounded corners, filling `a` edge to edge and cropping at the sides:
+    /// a backdrop rather than a picture.
+    pub fn draw_cover(&mut self, ui: &mut Ui, a: Rect, playing: bool) {
+        let Some(id) = self.frame(ui, playing) else { return };
+        let ratio = VW as f32 / VH as f32;
+        let size = if a.width() / a.height() > ratio {
+            vec2(a.width(), a.width() / ratio)
+        } else {
+            vec2(a.height() * ratio, a.height())
+        };
+        let mut p = ui.painter();
+        let mask = p.add_mask(a, 0., false, Default::default());
+        p.with_mask(mask, |p| {
+            p.video_nv12(Rect::from_center_size(a.center(), size), id, VW, VH)
+        })
     }
 }
 fn displayed_progress_step(position_ms: u64, duration_ms: u64, seek: Option<f32>, step_ms: u64) -> f32 {
@@ -927,6 +947,7 @@ impl Desk {
     fn tool_label(&self, tool: BarTool) -> (Icon, &'static str) {
         match tool {
             BarTool::Full if self.v.fullscreen => (Icon::ArrowsOut, "Leave full screen"),
+            BarTool::Immersive if self.v.immersive => (Icon::ArrowsIn, "Leave immersive view"),
             BarTool::Shuffle => (Self::shuffle_style_icon(self.shuffle_mode()), "Shuffle"),
             BarTool::Repeat if self.audio.repeat == RepeatMode::Track => (Icon::RepeatOne, "Repeat this song"),
             BarTool::Like if !self.tool_active(tool) => (Icon::HeartOutline, "Liked"),
@@ -945,6 +966,7 @@ impl Desk {
             BarTool::Canvas => self.extra.canvas,
             BarTool::Pitch => self.extra.pitch_semitones_sanitized().abs() >= 0.05 || false,
             BarTool::Full => self.v.fullscreen,
+            BarTool::Immersive => self.v.immersive,
             BarTool::Lyrics => self.v.lyrics_open || self.v.pane == Pane::Lyrics,
             _ => tool.info().2 == Some(self.v.pane),
         }
@@ -961,6 +983,7 @@ impl Desk {
             match tool {
                 BarTool::Full if self.editing_mix() => self.request_mix_action(mixer::MixAction::FullScreen, ctx),
                 BarTool::Full => self.full_screen(),
+                BarTool::Immersive => self.v.immersive = !self.v.immersive,
                 BarTool::Shuffle => self.toggle_shuffle_active(),
                 BarTool::Repeat => self.cycle_repeat_active(),
                 BarTool::Like => {
@@ -1131,7 +1154,7 @@ impl Desk {
                 center(ui, hint, tr("Drag onto a player button"), 12., Weight::Medium, MUTED);
             }
             use BarTool::*;
-            for tool in [Shuffle, Repeat, Like, Song, Lyrics, Queue, Details, Friends, Devices, Output, Pitch, Canvas, Mini, Full] {
+            for tool in [Shuffle, Repeat, Like, Song, Lyrics, Queue, Details, Friends, Devices, Output, Pitch, Canvas, Mini, Full, Immersive] {
                 if width >= COMPACT_BAR && matches!(tool, Shuffle | Repeat | Like) {
                     continue;
                 }
@@ -1142,6 +1165,7 @@ impl Desk {
                 let mut item = MenuItem::new(tr(label)).icon(glyph).checked(self.tool_active(tool));
                 if tool == Full { item = item.shortcut("F11"); }
                 if tool == Mini { item = item.shortcut("Ctrl+Shift+M"); }
+                if tool == Immersive { item = item.shortcut("Ctrl+I"); }
                 let r = ui.add(item);
                 if !expanded { tool.drag(ui.ctx, r.id); }
                 if interactive && tool == Shuffle && r.secondary_clicked {
@@ -1194,6 +1218,25 @@ impl Desk {
         }
     }
     /// The column on the right: queue, lyrics, song details, devices, audio output.
+    /// The cover and the song over the words of the side panel.
+    fn now_playing_head(&mut self, ui: &mut Ui, t: &Track) {
+        let w = ui.available_width();
+        let z = w.min(320.).min((ui.available().height() * 0.45).max(96.));
+        let art = row(ui, z);
+        self.cover(ui, art, &t.art, true, Icon::Music);
+        ui.space(10.);
+        let name = if t.title.is_empty() { tr("Untitled") } else { item_title(&t.uri, &t.title) };
+        let l = clamp(ui, name, 17., Weight::Bold, w, 2);
+        let a = row(ui, l.size.y.max(22.));
+        let (r, h) = hit(ui, "pane-now-title", rect(a.left(), a.top(), a.width(), a.height()), name);
+        ui.painter().text(vec2(a.left(), a.top()), &l, text_color().lerp(accent_color(), h));
+        if r.clicked() {
+            self.open_song_release(t);
+        }
+        let a = row(ui, 20.);
+        self.artist_line(ui, ui.make_id("pane-now-by"), a, t, 13.);
+        ui.space(6.);
+    }
     pub fn inspector(&mut self, ui: &mut Ui) {
         ui.spacing = 12.;
         let pane = self.v.last_pane;
@@ -1229,7 +1272,10 @@ impl Desk {
             Pane::AudioOutput => self.devices(ui),
             Pane::Friends => self.friends_pane(ui),
             _ => match self.audio.now_playing.clone() {
-                Some(t) => self.verse(ui, ui.available(), &t, self.audio.position_ms, false),
+                Some(t) => {
+                    self.now_playing_head(ui, &t);
+                    self.verse(ui, ui.available(), &t, self.audio.position_ms, false)
+                }
                 None => {
                     state(ui, Icon::Lyrics, tr("No lyrics yet"), tr("They appear when a song plays"), None);
                 }

@@ -2160,7 +2160,8 @@ impl Desk {
         let stage_without_lyrics = self.v.expanded
             && (self.v.stage.mode == 0
                 || self.audio.now_playing.as_ref().is_none_or(|t| !self.stage_lyrics_ready_or_loading(t)));
-        let visible = panel && (self.v.pane == Pane::Details || stage_without_lyrics);
+        // A screen of words wants the video as its backdrop, so it counts as visible too.
+        let visible = panel && (self.v.pane == Pane::Details || stage_without_lyrics || self.words_only());
         if !visible || !self.extra.canvas {
             // Let the closing animation finish and avoid decoding again on a quick reopen.
             if !self.extra.canvas || ctx.time - self.movie.last_visible > 1. {
