@@ -12,7 +12,10 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const RELEASES_API: &str = "https://api.github.com/repos/Angelydapeely56/Mystify/releases/latest";
+/// This fork ships its own builds, so it must look for its own releases. Upstream's newest release
+/// would otherwise be offered here and, once it is newer than this build, replace the fork with a
+/// program that has none of the fork's changes.
+const RELEASES_API: &str = "https://api.github.com/repos/haru08764-debug/Mystify/releases/latest";
 const MAX_UPDATE_BYTES: u64 = 400 * 1024 * 1024;
 
 #[derive(Clone, Debug, serde::Deserialize)]
