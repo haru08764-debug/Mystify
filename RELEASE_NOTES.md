@@ -1,4 +1,4 @@
-# Mystify 0.9.10
+# Mystify 0.9.11
 
 ## What's new
 
