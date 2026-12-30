@@ -696,6 +696,16 @@ impl Desk {
                     this.extra.canvas ^= true;
                     this.save()
                 }
+                if this.extra.canvas {
+                    setting_hint(ui, tr("Also the backdrop of the full-screen words."));
+                }
+                if this.setting_switch(ui, tr("Full screen shows the words alone"), this.extra.stage_lyrics_only) {
+                    this.extra.stage_lyrics_only ^= true;
+                    this.save()
+                }
+                if this.extra.stage_lyrics_only {
+                    setting_hint(ui, tr("The cover and the controls step aside, and the words fill the window over the moving cover."));
+                }
                 if this.setting_switch(ui, tr("Custom CSS (hot-reload)"), this.extra.custom_css) {
                     this.extra.custom_css ^= true;
                     this.save();
