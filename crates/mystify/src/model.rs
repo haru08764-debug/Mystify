@@ -286,7 +286,7 @@ pub fn apply_playlist_covers(page: &mut Page, covers: &HashMap<String, String>) 
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum BarTool {
-    Lyrics, Queue, Details, Devices, Output, Friends, Pitch, Mini, Full, Song, Canvas, Shuffle, Repeat, Like,
+    Lyrics, Queue, Details, Devices, Output, Friends, Pitch, Mini, Full, Immersive, Song, Canvas, Shuffle, Repeat, Like,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1140,6 +1140,12 @@ pub struct Extras {
     /// Japanese, Korean and Chinese in Latin letters below the words.
     #[serde(default)]
     pub lyric_latin: bool,
+    /// The lines are shown in another language under the ones that are sung.
+    #[serde(default)]
+    pub translate_lyrics: bool,
+    /// Into this language, as the languages of the web name it. `None` is the one the app speaks.
+    #[serde(default)]
+    pub translate_lang: Option<String>,
     /// From before there were modes. [`Desk::new`] turns it into one.
     #[serde(skip_serializing)]
     pub no_sweep: bool,
@@ -1531,6 +1537,8 @@ pub struct View {
     pub side_credits: (String, Option<TrackCredits>),
     /// By song. `None` while they are worked out.
     pub readings: HashMap<String, Option<Arc<Vec<mystify_core::readings::LineReading>>>>,
+    /// The same lines in another language, by song and language. `None` while they are on their way.
+    pub translations: HashMap<(String, String), Option<Arc<Vec<Option<String>>>>>,
     /// The song that went into the played ones last.
     pub played_last: String,
     /// When the plays of the account were last asked for.
@@ -1614,6 +1622,8 @@ pub struct View {
     pub started: bool,
     pub outputs: Option<Vec<(String, String)>>,
     pub fullscreen: bool,
+    /// The panels are out of the way so that the page fills the window. Starts off again with the app.
+    pub immersive: bool,
     pub media_tried: bool,
     pub hotkeys_tried: bool,
     pub media_error: bool,

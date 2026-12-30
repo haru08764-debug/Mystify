@@ -500,6 +500,7 @@ impl Desk {
         if self.v.lyrics_open { flags.push("lyrics_open"); }
         if self.v.expanded { flags.push("expanded"); }
         if self.v.fullscreen { flags.push("fullscreen"); }
+        if self.v.immersive { flags.push("immersive"); }
         if self.v.offline { flags.push("offline"); }
         let flags_text = if flags.is_empty() { "none".into() } else { flags.join(",") };
         format!(

@@ -17,6 +17,7 @@ impl BarTool {
             Pitch => (Icon::Sliders, "Pitch shifter", None),
             Mini => (Icon::ArrowsIn, "Mini player", None),
             Full => (Icon::ArrowsOut, "Full screen", None),
+            Immersive => (Icon::Expand, "Immersive view", None),
             Song => (Icon::Music, "Song options", None),
             Canvas => (Icon::Photo, "Canvas video", None),
             Shuffle => (Icon::Shuffle, "Shuffle", None),
@@ -927,6 +928,7 @@ impl Desk {
     fn tool_label(&self, tool: BarTool) -> (Icon, &'static str) {
         match tool {
             BarTool::Full if self.v.fullscreen => (Icon::ArrowsOut, "Leave full screen"),
+            BarTool::Immersive if self.v.immersive => (Icon::ArrowsIn, "Leave immersive view"),
             BarTool::Shuffle => (Self::shuffle_style_icon(self.shuffle_mode()), "Shuffle"),
             BarTool::Repeat if self.audio.repeat == RepeatMode::Track => (Icon::RepeatOne, "Repeat this song"),
             BarTool::Like if !self.tool_active(tool) => (Icon::HeartOutline, "Liked"),
@@ -945,6 +947,7 @@ impl Desk {
             BarTool::Canvas => self.extra.canvas,
             BarTool::Pitch => self.extra.pitch_semitones_sanitized().abs() >= 0.05 || false,
             BarTool::Full => self.v.fullscreen,
+            BarTool::Immersive => self.v.immersive,
             BarTool::Lyrics => self.v.lyrics_open || self.v.pane == Pane::Lyrics,
             _ => tool.info().2 == Some(self.v.pane),
         }
@@ -961,6 +964,7 @@ impl Desk {
             match tool {
                 BarTool::Full if self.editing_mix() => self.request_mix_action(mixer::MixAction::FullScreen, ctx),
                 BarTool::Full => self.full_screen(),
+                BarTool::Immersive => self.v.immersive = !self.v.immersive,
                 BarTool::Shuffle => self.toggle_shuffle_active(),
                 BarTool::Repeat => self.cycle_repeat_active(),
                 BarTool::Like => {
@@ -1131,7 +1135,7 @@ impl Desk {
                 center(ui, hint, tr("Drag onto a player button"), 12., Weight::Medium, MUTED);
             }
             use BarTool::*;
-            for tool in [Shuffle, Repeat, Like, Song, Lyrics, Queue, Details, Friends, Devices, Output, Pitch, Canvas, Mini, Full] {
+            for tool in [Shuffle, Repeat, Like, Song, Lyrics, Queue, Details, Friends, Devices, Output, Pitch, Canvas, Mini, Full, Immersive] {
                 if width >= COMPACT_BAR && matches!(tool, Shuffle | Repeat | Like) {
                     continue;
                 }
@@ -1142,6 +1146,7 @@ impl Desk {
                 let mut item = MenuItem::new(tr(label)).icon(glyph).checked(self.tool_active(tool));
                 if tool == Full { item = item.shortcut("F11"); }
                 if tool == Mini { item = item.shortcut("Ctrl+Shift+M"); }
+                if tool == Immersive { item = item.shortcut("Ctrl+I"); }
                 let r = ui.add(item);
                 if !expanded { tool.drag(ui.ctx, r.id); }
                 if interactive && tool == Shuffle && r.secondary_clicked {

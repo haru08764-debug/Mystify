@@ -452,6 +452,27 @@ impl Desk {
         self.jobs.readings(uri.to_owned(), l.lines.iter().map(|l| l.words.clone()).collect());
         None
     }
+    /// The same lines in the language the listener asked for, once that is worked out.
+    fn translations(&mut self, uri: &str, l: &lyrics::Lyrics) -> Option<Arc<Vec<Option<String>>>> {
+        if !self.extra.translate_lyrics {
+            return None;
+        }
+        // Lyrics that came with their own translation need no other one.
+        if l.lines.iter().filter(|line| !line.words.trim().is_empty()).all(|line| line.translation.is_some()) {
+            return None;
+        }
+        let lang = self.extra.translate_lang.clone().unwrap_or_else(|| i18n::current().code().to_owned());
+        let key = (uri.to_owned(), lang.clone());
+        if let Some(found) = self.v.translations.get(&key) {
+            return found.clone();
+        }
+        if self.v.translations.len() >= 60 {
+            self.v.translations.clear()
+        }
+        self.v.translations.insert(key, None);
+        self.jobs.translate(uri.to_owned(), lang, l.lines.iter().map(|line| line.words.clone()).collect());
+        None
+    }
     /// How the lyrics can be read, where there is a choice.
     fn verse_foot(&mut self, ui: &mut Ui, a: Rect, l: &lyrics::Lyrics, flat: bool) {
         let (furigana, latin) = readings::wanted(l.lines.iter().map(|l| l.words.as_str()));
@@ -523,6 +544,7 @@ impl Desk {
             return;
         };
         let found = self.readings(&song.uri, l);
+        let translated = self.translations(&song.uri, l);
         let show = [!self.extra.no_furigana, self.extra.lyric_latin];
         let synced = l.sync_type != "UNSYNCED"
             && !(l.lines.len() >= 2 && l.lines.iter().all(|line| line.start_ms == l.lines[0].start_ms));
@@ -555,9 +577,13 @@ impl Desk {
             let offset = self.extra.effective_lyric_offset(&song.uri);
             let now = clock(ui, pos, playing).saturating_add_signed(offset);
             let source = (Arc::as_ptr(page.as_ref().unwrap()) as usize, found.as_ref().map_or(0, |r| Arc::as_ptr(r) as usize));
-            let id = ui.make_id(("metric", wrap.to_bits(), size.to_bits(), source, show, song.duration_ms));
+            let id = ui.make_id(("metric", wrap.to_bits(), size.to_bits(), source, show, song.duration_ms, translated.is_some()));
             let pad = size * 0.78;
             let reading = |i: usize| found.as_ref().and_then(|r| r.get(i));
+            // What the line says in the language the listener asked for, when it is there.
+            let saying = |i: usize| {
+                l.lines[i].translation.clone().or_else(|| translated.as_ref().and_then(|t| t.get(i).cloned().flatten()))
+            };
             let bg_style = TextStyle { size: (size * 0.68).max(13.), weight: Weight::Semibold, ..style };
             let bg_gap = (size * 0.22).max(5.);
             // The rows and how high they are while they are shown.
@@ -569,7 +595,7 @@ impl Desk {
                         Some(i) => {
                             let lyric = &l.lines[i];
                             let row_style = if lyric.is_background { &bg_style } else { &style };
-                            let mut h = Stack::new(ui, &lyric.words, lyric.translation.as_deref(), reading(i), show, row_style).height;
+                            let mut h = Stack::new(ui, &lyric.words, saying(i).as_deref(), reading(i), show, row_style).height;
                             if !lyric.is_background {
                                 if let Some(bg_text) = lyric.background_words.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                                     h += bg_gap + ui.layout_text(bg_text, &bg_style).size.y;
@@ -667,7 +693,7 @@ impl Desk {
                     }
                     let row_style = if standalone_bg { &bg_style } else { &style };
                     let Stack { main, base, ruby, latin, translation, height: lead_h } =
-                        Stack::new(ui, words, lyric.translation.as_deref(), reading(i), show, row_style);
+                        Stack::new(ui, words, saying(i).as_deref(), reading(i), show, row_style);
                     let attached = if standalone_bg { None } else { attached_supporting_words(lyric) };
                     let bg_layout = attached.as_ref().map(|(bg_text, _, _)| ui.layout_text(bg_text, &bg_style));
                     let total_h = lead_h + bg_layout.as_ref().map_or(0., |bl| bg_gap + bl.size.y);
