@@ -826,7 +826,7 @@ impl Desk {
             return false;
         }
         self.movie.draw_cover(ui, a, self.audio.is_playing());
-        let p = ui.painter();
+        let mut p = ui.painter();
         p.fill(a, 0., Color::black(0.26));
         // The words run across the middle: darken towards the far side so they stay readable.
         p.gradient(a, 0., Color::black(0.), Color::black(0.5), vec2(1., 0.));
