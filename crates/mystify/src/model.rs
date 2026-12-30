@@ -1146,6 +1146,9 @@ pub struct Extras {
     /// Into this language, as the languages of the web name it. `None` is the one the app speaks.
     #[serde(default)]
     pub translate_lang: Option<String>,
+    /// The full-screen player shows the words alone, over the cover of the song.
+    #[serde(default)]
+    pub stage_lyrics_only: bool,
     /// From before there were modes. [`Desk::new`] turns it into one.
     #[serde(skip_serializing)]
     pub no_sweep: bool,
